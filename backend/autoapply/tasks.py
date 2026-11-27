@@ -752,6 +752,11 @@ def _schedule_jobs() -> None:
 
     _sched.add_job(alarm_tick, "interval", minutes=1, id="alarms", replace_existing=True, next_run_time=datetime.now() + timedelta(seconds=60))
 
+    from . import koi
+
+    _sched.add_job(koi.tick, "interval", minutes=5, id="koi_sync", replace_existing=True,
+                   next_run_time=datetime.now() + timedelta(seconds=15), max_instances=1)
+
     def unscored() -> None:  # safety net: nothing that can be scored stays unscored for long, whatever interrupted the last run
         from . import scoring
 

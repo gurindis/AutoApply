@@ -684,7 +684,6 @@ def delete_job(job_id: int) -> dict[str, Any]:
 @app.post("/api/jobs")
 def add_job(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     jid = discover.add_manual(body["url"], company=body.get("company", ""), title=body.get("title", ""), jd_text=body.get("jd_text", ""))
-    tasks.enqueue("score", ref=f"job:{jid}", payload={"job_id": jid})
     return {"id": jid}
 
 

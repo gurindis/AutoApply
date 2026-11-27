@@ -38,6 +38,12 @@ SIGNED_IN = {"pdportal": lambda url: "pdportal.apsc.ubc.ca/myAccount" in url}
 
 def upsert_account(tenant_key: str, *, ats: str = "", host: str = "", email: str | None = None, password: str | None = None,
                    status: str | None = None, created_by: str | None = None, error: str | None = None) -> None:
+    from . import koi_credentials
+
+    if password is not None:
+        secrets.put_password(tenant_key, password)
+    if status == "ok":
+        koi_credentials.commit(tenant_key)
     with db.session() as s:
         a = s.get(Account, tenant_key)
         if a is None:
@@ -56,7 +62,6 @@ def upsert_account(tenant_key: str, *, ats: str = "", host: str = "", email: str
         if error is not None:
             a.last_error = error
         if password is not None:
-            secrets.put_password(tenant_key, password)
             a.has_password = 1
             if status == "pending":
                 a.created_at = now()        # the account as it is now is being made now: its confirmation mail is from now on

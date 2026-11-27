@@ -10,10 +10,11 @@ from .say import say as T
 
 import logging
 from typing import Any
+import json
 
 from . import db, directions, knowledge, llm, messages, notify
 from . import prompts
-from .models import Job
+from .models import Job, Setting, now
 
 log = logging.getLogger("autoapply.scoring")
 
@@ -120,6 +121,17 @@ def score_job(job_id: int) -> dict[str, Any] | None:
     out["reason"] = _said_partial(out["reason"], partial)
     with db.session() as s:
         j = s.get(Job, job_id)
+        key = f"scoring.history:{job_id}"
+        history_row = s.get(Setting, key)
+        history = json.loads(history_row.value) if history_row else []
+        if not history and j.score is not None:
+            history.append({"kind": "previous", "score": j.score, "reason": j.score_reason})
+        history.append({"at": now().isoformat(), "configured_provider": llm.provider(),
+                        "configured_model": llm._model(False), "result": out})
+        if history_row:
+            history_row.value = json.dumps(history)
+        else:
+            s.add(Setting(key=key, value=json.dumps(history)))
         j.score = 0.0 if out["excluded"] else float(out["score"])
         j.score_reason = out["reason"]
         j.exclusion = out["exclusion_rule"] if out["excluded"] else ""
@@ -165,6 +177,9 @@ def set_aside_by_rule(ids: list[int]) -> list[int]:
     with db.session() as s:
         for jid in ids:
             j = s.get(Job, jid)
+            if j is not None and j.source in ("manual", "koi"):
+                left.append(jid)
+                continue
             why = intake.not_for_me(j.jd_text or "", mine) if j is not None else ""
             if why and j.application is None:
                 j.status, j.score, j.exclusion, j.score_reason = "skipped", 0.0, why, T("server.scoring.thePostingSaysWhich")
@@ -198,7 +213,7 @@ def score_pending(limit: int | None = None) -> dict[str, int]:
     limit = limit or int(db.get_setting("scoring.max_per_run") or 60)
     with db.session() as s:
         # only postings that can be scored (a description to read) and are not another listing of the same job
-        rows = s.query(Job).filter(Job.status == "new", Job.online == 1, Job.duplicate_of.is_(None)).order_by(Job.id.desc()).all()
+        rows = s.query(Job).filter(Job.status == "new", Job.source.notin_(("manual", "koi")), Job.online == 1, Job.duplicate_of.is_(None)).order_by(Job.id.desc()).all()
         short = [j.id for j in rows if len((j.jd_text or "").strip()) < 200 and j.jd_partial == "summary"]
     # A summary too short to score has its own page read first - before the places of this run are given out, so that
     # one whose page cannot be read takes none of them, now or at the next run (it is tried again after some hours,
@@ -215,7 +230,7 @@ def score_pending(limit: int | None = None) -> dict[str, int]:
         tried += 1
         _whole_text(jid)
     with db.session() as s:
-        rows = s.query(Job).filter(Job.status == "new", Job.online == 1, Job.duplicate_of.is_(None)).order_by(Job.id.desc()).all()
+        rows = s.query(Job).filter(Job.status == "new", Job.source.notin_(("manual", "koi")), Job.online == 1, Job.duplicate_of.is_(None)).order_by(Job.id.desc()).all()
         able = [j.id for j in rows if len((j.jd_text or "").strip()) >= 200]
     left = set_aside_by_rule(able)
     by_rule = len(able) - len(left)
@@ -317,7 +332,7 @@ def _start_best(limit: int, fresh: set[int] | frozenset[int] = frozenset()) -> i
         rows = (s.query(Job).filter(Job.status == "scored", Job.online == 1, Job.duplicate_of.is_(None), Job.archived_at.is_(None), Job.score.isnot(None))
                 .order_by(Job.score.desc(), Job.id.desc()).all())
         for j in rows:
-            if j.application is not None or j.exclusion or not j.apply_url or (j.source == "pdportal" and j.id not in fresh) or f"job:{j.id}" in busy:
+            if j.source == "koi" or j.application is not None or j.exclusion or not j.apply_url or (j.source == "pdportal" and j.id not in fresh) or f"job:{j.id}" in busy:
                 continue
             if j.score >= line(j.company, j.source):
                 j.status = "queued"
@@ -332,5 +347,5 @@ def _start_best(limit: int, fresh: set[int] | frozenset[int] = frozenset()) -> i
 def unscored_count() -> int:
     """Postings that could be scored and have not been."""
     with db.session() as s:
-        return sum(1 for j in s.query(Job).filter(Job.status == "new", Job.online == 1, Job.duplicate_of.is_(None), Job.archived_at.is_(None))
+        return sum(1 for j in s.query(Job).filter(Job.status == "new", Job.source.notin_(("manual", "koi")), Job.online == 1, Job.duplicate_of.is_(None), Job.archived_at.is_(None))
                    if len((j.jd_text or "").strip()) >= 200)

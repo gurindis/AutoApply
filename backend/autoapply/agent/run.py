@@ -360,6 +360,10 @@ class Desk:
         from .. import auth
 
         acct = auth.account(self.site) or {}
+        from .. import koi_credentials
+
+        if koi_credentials.reference(self.site) and acct.get("login_email"):
+            return str(acct["login_email"])
         return str(acct.get("login_email") or "") if acct.get("status") == "register" and acct.get("login_email") else self.login
 
     def _signs_in_with(self) -> str:
@@ -386,6 +390,9 @@ class Desk:
     def account(self) -> str:
         from .. import auth
 
+        from .. import koi_credentials
+
+        koi_credentials.bind(self.site, self.hands.page.url, self._login())
         acct = auth.account(self.site)
         via = self._signs_in_with()
         if not acct:
@@ -406,6 +413,11 @@ class Desk:
         the rule and not the password, had no way to say so.)"""
         from .. import auth, secrets
 
+        from .. import koi_credentials
+
+        koi_credentials.bind(self.site, self.hands.page.url, self._login())
+        if new and koi_credentials.enabled() and secrets.get_password(self.site):
+            return "An existing credential is saved for this employer. Reuse it with new=false; do not register a duplicate account."
         at = self.hands._at(ref)
         if at["type"] != "password" and not at.get("secret"):
             raise PermissionError(f"[{ref}] is not a password box")

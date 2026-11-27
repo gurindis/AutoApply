@@ -781,6 +781,9 @@ def test_the_room_for_drafts_goes_to_the_best_postings(app_env, monkeypatch):
         waiting = _job(s, 1, score=9.5)                               # scored before, still waiting for room
         best = _job(s, 2, status="new", score=None)                   # read second (older), scores 10
         fine = _job(s, 3, status="new", score=None)                   # read first (newest), scores 8
+        # Automatic discovery scoring excludes manually added postings in this fork.
+        for jid in (best, fine):
+            s.get(Job, jid).source = "greenhouse"
     scores = {best: 10.0, fine: 8.0}
 
     def score_job(jid):

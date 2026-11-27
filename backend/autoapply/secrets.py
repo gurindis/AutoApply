@@ -266,11 +266,21 @@ def _acct(tenant_key: str) -> str:
 
 
 def get_password(tenant_key: str) -> str | None:
-    return get(_acct(tenant_key))
+    legacy = get(_acct(tenant_key))
+    if legacy is not None:
+        return legacy
+    from . import koi_credentials
+
+    return koi_credentials.get(tenant_key)
 
 
 def put_password(tenant_key: str, password: str) -> None:
-    put(_acct(tenant_key), password)
+    from . import koi_credentials
+
+    # Existing AutoApply credentials retain their original home. New credentials
+    # use Koi's store; no second active password is created.
+    if get(_acct(tenant_key)) is not None or not koi_credentials.stage(tenant_key, password):
+        put(_acct(tenant_key), password)
 
 
 def delete_password(tenant_key: str) -> None:
